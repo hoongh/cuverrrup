@@ -939,7 +939,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-11-18a'; // shown in trip error sheets
+const APP_BUILD='2026-12-05a'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -2258,6 +2258,8 @@ function applyPos(pos,recenter){const first=S.me.src!=='gps';const moved=distM(S
   updateCamPlace();requestRender();
   // 주변 릴스: 거리 배지는 위치가 바뀔 때마다 바로 갱신하고, 목록 재정렬은 처음이거나 아직 스크롤 전에 많이 움직였을 때만
   if(S.tab==='feed'){const st=reelState('reels'),el=$('#reels');if(first||(moved>500&&el&&el.scrollTop<10))renderFeed(true);else if(st.items.length){for(const it of st.items)it.d=distM(S.me.lat,S.me.lng,it.c.lat,it.c.lng);updateReelDist('reels')}}
+  // 전체도 같은 규칙: '내 주변 5.5km'는 지금 위치 기준이라, 처음 GPS를 받았거나 스크롤 전에 많이 움직였으면 목록을 다시 만든다 (예전엔 마지막으로 저장된 위치 기준 그대로 남아 11km 밖 사진이 '주변'으로 섞였다)
+  if(S.tab==='all'){const st=reelState('areels'),el=$('#areels');if(first||(moved>500&&el&&el.scrollTop<10))renderAll(true);else if(st.items.length){for(const it of st.items)it.d=distM(S.me.lat,S.me.lng,it.c.lat,it.c.lng);updateReelDist('areels')}}
   if(moved>30||first){if(S.tab==='profile')renderProfile()}
   if(first||recenter)centerOn(S.me.lat,S.me.lng,180,true)}
 let watchId=null;
