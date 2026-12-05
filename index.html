@@ -939,7 +939,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-05a'; // shown in trip error sheets
+const APP_BUILD='2026-12-05b'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -2514,7 +2514,10 @@ async function pollTripsRun(){
       for(const m of m1.data||[]){if(!TRIPS.members.has(m.trip_id))TRIPS.members.set(m.trip_id,[]);TRIPS.members.get(m.trip_id).push(m)}
       for(const p of p1.data||[]){if(!TRIPS.photos.has(p.trip_id))TRIPS.photos.set(p.trip_id,[]);TRIPS.photos.get(p.trip_id).push(p);TRIPS.photoTrip.set(p.photo_id,p.trip_id)}}applyTripHidden();
     // 내 로컬 여정이 서버에서 끝났으면(오너가 마침) 여기서도 끝낸다
-    if(TRIP.on&&TRIP.id){const tt=byId.get(TRIP.id);if(tt&&tt.started_at){const st=tripMs(tt.started_at);if(st&&Math.abs(st-TRIP.start)>2000){TRIP.start=st;saveTrip();updateTripUI()}}if(tt&&tt.ended_at&&TRIP.owner===S.user.id&&tt.card){TRIP.on=false;TRIP.id=null;saveTrip();updateTripUI();if(S.tripMap==='live')closeMapOverlay();toast(t('trip_ended'))}else if(tt&&tt.ended_at&&TRIP.owner!==S.user.id){TRIP.on=false;TRIP.id=null;saveTrip();updateTripUI();if(S.tripMap==='live')closeMapOverlay();toast(t('trip_ended'))}}
+    // 내 폰에서 돌고 있는 여정이 서버에서 사라졌으면(다른 기기에서 삭제 등) 여기서도 끝낸다: 예전엔 계속 '진행 중'으로 남아
+    // 그 여정의 사진(예: 상하이 사진)이 어느 여정에도 없는데 피드 › 전체에 '내 여정 사진'으로 섞였다. 방금 만든 여정을 잘못 끝내지 않게 두 번 연속 없을 때만
+    if(TRIP.on&&TRIP.id&&TRIP.owner===S.user.id){if(!byId.has(TRIP.id)){TRIP_MISS=(TRIP_MISS||0)+1;if(TRIP_MISS>=2&&Date.now()-TRIP.start>120000){endStaleTrip(TRIP.id);TRIP_MISS=0}}else TRIP_MISS=0}
+    if(TRIP.on&&TRIP.id){const tt=byId.get(TRIP.id);if(tt&&tt.started_at){const st=tripMs(tt.started_at);if(st&&Math.abs(st-TRIP.start)>2000){TRIP.start=st;saveTrip();updateTripUI()}}if(tt&&tt.ended_at&&TRIP.owner===S.user.id){endStaleTrip(TRIP.id);toast(t('trip_ended'))}else if(tt&&tt.ended_at&&TRIP.owner!==S.user.id){TRIP.on=false;TRIP.id=null;saveTrip();updateTripUI();if(S.tripMap==='live')closeMapOverlay();toast(t('trip_ended'))}}
     // 오너가 나를 내보냈으면(removed, 예전 SQL은 left) 내 폰의 여정도 끝낸다
     if(TRIP.on&&TRIP.id&&TRIP.owner&&TRIP.owner!==S.user.id){const ms=TRIPS.myState.get(TRIP.id);if(ms==='removed'||ms==='left'||ms==='rejected'){TRIP.on=false;TRIP.id=null;saveTrip();updateTripUI();if(S.tripMap==='live')closeMapOverlay();toast(t('trip_removed'))}}
     // 요청이 허용됐거나(다른 기기에서) 참여 중인 여정이 있는데 로컬 여정이 꺼져 있으면 붙는다
@@ -2553,6 +2556,8 @@ async function repairCardless(){if(!sb||!S.user||repairCardless.busy)return;cons
       const r=await sb.from('trips').update({card}).eq('id',x.id);if(r.error)throw r.error;x.card=card;REPAIR_N[x.id]=9;importTripCard(x);toast(t('trip_repaired',{name:title}));recomputeTripFeed();if(S.tab==='journeys')renderJourneys()}
     catch(e){console.warn('repair journey',x.id,e)}}}
   finally{repairCardless.busy=false;try{localStorage.setItem('ctw-trip-repair',JSON.stringify(REPAIR_N))}catch(e){}}}
+let TRIP_MISS=0;
+function endStaleTrip(tid){if(!TRIP.on||TRIP.id!==tid)return;TRIP_FIN.add(tid);TRIP.on=false;TRIP.id=null;TRIP.owner=null;TRIP.name='';TRIP.body='';TRIP.tags='';TRIP.cover=null;TRIP.photos=[];TRIP.pts=[];saveTrip();updateTripUI();if(S.tripMap==='live')closeMapOverlay();recomputeTripFeed()}
 function attachLocalTrip(x){tripSeen('att:'+x.id);TRIP.vis=x.visibility==='open'?'open':'invite';const mrow=(TRIPS.members.get(x.id)||[]).find(m=>S.user&&m.user_id===S.user.id);TRIP.on=true;TRIP.id=x.id;TRIP.owner=x.owner;TRIP.name=x.name||'';TRIP.role=x.owner===(S.user&&S.user.id)?'post':((mrow&&mrow.role)||TRIPS.myRole.get(x.id)||'post');TRIP.start=tripMs(x.started_at)||Date.now();TRIP.pts=[];TRIP.photos=[];if(S.me.src==='gps')TRIP.pts.push({lat:S.me.lat,lng:S.me.lng,ts:Date.now()});saveTrip();updateTripUI();locate(true);toast(t('trip_joined'))}
 // 서버의 카드를 내 폰의 여정 목록에 넣는다: 내가 만든 여정(다른 기기에서 만들었거나 폰 목록에서만 빠진 것)과 참여했던 여정.
 // 그래야 '나'가 랭킹·피드와 같은 목록이 되고, 삭제는 '나'에서 서버까지 지운다
