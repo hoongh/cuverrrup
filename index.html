@@ -939,7 +939,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-08a'; // shown in trip error sheets
+const APP_BUILD='2026-12-08b'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -1060,7 +1060,7 @@ let PRIV_SRV=new Set(),PRIV=new Set();
 const tripIsPriv=x=>!!x&&x.visibility==='invite'&&(!x.ended_at||!!x.card);
 async function loadPrivTrips(){if(!sb)return;try{let r=await sb.from('trips').select('id,card,ended_at,meta').eq('visibility','invite').limit(3000);if(r.error&&/meta/i.test(r.error.message||''))r=await sb.from('trips').select('id,card,ended_at').eq('visibility','invite').limit(3000);if(r.error)throw r.error;
   const ts=(r.data||[]).filter(tripIsPriv),ids=new Set(),hid=new Set();for(const x of ts){if(x.card&&Array.isArray(x.card.ids))x.card.ids.forEach(i=>ids.add(i));if(x.meta&&Array.isArray(x.meta.hidden))x.meta.hidden.forEach(i=>hid.add(x.id+':'+i))}
-  const tids=ts.map(x=>x.id);for(let i=0;i<tids.length;i+=200){const q=await sb.from('trip_photos').select('trip_id,photo_id').in('trip_id',tids.slice(i,i+200));for(const row of q.data||[])if(!hid.has(row.trip_id+':'+row.photo_id))ids.add(row.photo_id)}
+  const tids=ts.map(x=>x.id);for(let i=0;i<tids.length;i+=200){const chunk=tids.slice(i,i+200),q=await fetchAll(()=>sb.from('trip_photos').select('trip_id,photo_id').in('trip_id',chunk).order('trip_id').order('photo_id'));for(const row of q.data||[])if(!hid.has(row.trip_id+':'+row.photo_id))ids.add(row.photo_id)}
   PRIV_SRV=ids}catch(e){console.warn('priv trips',e)}}
 function computePriv(){const set=new Set(PRIV_SRV);for(const x of TRIPS.all)if(tripIsPriv(x))for(const r of tripPhotoRows(x.id))set.add(r.photo_id);
   if(TRIP.on){const x=TRIP.id&&TRIPS.all.find(z=>z.id===TRIP.id);if((x&&x.visibility==='invite')||(!x&&TRIP.vis!=='open'))TRIP.photos.forEach(i=>set.add(i))}
@@ -1116,6 +1116,9 @@ const userLink=p=>p.anonymous&&!p.user.me?`<span class="ulink">${avatarHTML({ano
 const sortedPhotos=cell=>cell.photos.slice().sort((a,b)=>better(a,b)?-1:1);
 
 // ---------- 데이터
+// 서버는 한 번에 최대 1000줄만 준다(Supabase 기본값): limit(8000)을 달아도 1000줄에서 잘려 오래된 사진(·좋아요·댓글)이 아예 안 불러와졌다
+// (오래된 여정에 사진이 1장만 보이던 원인). 1000줄씩 이어 받아 전부 모은다. mk는 매번 새 쿼리(정렬 포함)를 만든다
+async function fetchAll(mk,max){const out=[],page=1000;max=max||50000;for(let from=0;from<max;from+=page){const r=await mk().range(from,from+page-1);if(r.error){if(!out.length)return r;break}const d=r.data||[];out.push(...d);if(d.length<page)break}return{data:out,error:null}}
 // 사진 시각: photos_public 뷰는 created_at을 '시' 단위로 잘라서 준다(같은 시간대 사진이 모두 같은 시각 → 순서가 id(무작위)로 뒤섞였다).
 // 정확한 시각은 photos 테이블의 created_at(누구나 읽을 수 있는 칸)에서 받아 사진 id별로 기억해 두고, 정렬은 언제나 이 값으로 한다
 const EXACT_TS=new Map();
@@ -1124,10 +1127,10 @@ function rowTs(r){const e=EXACT_TS.get(r.id);return e!==undefined?e:new Date(r.c
 const exactQ=ids=>ids&&ids.length?sb.from('photos').select('id,created_at').in('id',ids).then(r=>{if(!r.error)noteExact(r.data);return r},()=>({data:[]})):Promise.resolve({data:[]});
 async function loadWorld(){if(!sb)return;
   const privP=loadPrivTrips();
-  const exactAll=sb.from('photos').select('id,created_at').order('created_at',{ascending:false}).limit(8000).then(r=>{if(!r.error)noteExact(r.data)},()=>{});
+  const exactAll=fetchAll(()=>sb.from('photos').select('id,created_at').order('created_at',{ascending:false}).order('id'),20000).then(r=>{if(!r.error)noteExact(r.data)},()=>{});
   const [{data:rows,error},{data:likes,error:e2},{data:profs},{data:cms},{data:fls},uf1,uf2]=await Promise.all([
-    sb.from('photos_public').select('id,cell,user_id,filter,path,caption,media,created_at,hidden,anonymous').order('created_at',{ascending:false}).limit(8000),
-    sb.from('likes').select('photo_id,user_id'),sb.from('profiles').select('id,name,avatar_path'),sb.from('comments').select('photo_id'),S.user?sb.from('follows').select('key').eq('user_id',S.user.id):Promise.resolve({data:[]}),
+    fetchAll(()=>sb.from('photos_public').select('id,cell,user_id,filter,path,caption,media,created_at,hidden,anonymous').order('created_at',{ascending:false}).order('id'),20000),
+    fetchAll(()=>sb.from('likes').select('photo_id,user_id').order('photo_id').order('user_id')),fetchAll(()=>sb.from('profiles').select('id,name,avatar_path').order('id')),fetchAll(()=>sb.from('comments').select('photo_id').order('photo_id')),S.user?sb.from('follows').select('key').eq('user_id',S.user.id):Promise.resolve({data:[]}),
     S.user?sb.from('user_follows').select('followee').eq('follower',S.user.id):Promise.resolve({data:[]}),S.user?sb.from('user_follows').select('follower').eq('followee',S.user.id):Promise.resolve({data:[]})]);
   if(error||e2){console.warn(error||e2);toast(t('loading_fail',{e:(error||e2).message||''}));return}
   // 친구 팔로우: 테이블이 없으면(예전 trips.sql) 기능을 끈다
@@ -2511,7 +2514,7 @@ async function pollTripsRun(){
       TRIPS.stats={made:owned.length,followers,joined:TRIPS.all.filter(x=>x.owner!==me&&TRIPS.myState.get(x.id)==='joined').length,following:TRIPS.all.filter(x=>TRIPS.myState.get(x.id)==='follower').length}}
     const liveIds=TRIPS.all.filter(x=>!x.ended_at).map(x=>x.id),photoIds=[...new Set(liveIds.concat(TRIPS.feed.slice(0,40).map(x=>x.id)))];
     TRIPS.members=new Map();TRIPS.photos=new Map();TRIPS.photoTrip=new Map();
-    if(photoIds.length){const [m1,p1]=await Promise.all([liveIds.length?sb.from('trip_members').select('trip_id,user_id,state,role,track,updated_at').in('trip_id',liveIds):{data:[]},sb.from('trip_photos').select('trip_id,photo_id,user_id').in('trip_id',photoIds)]);
+    if(photoIds.length){const [m1,p1]=await Promise.all([liveIds.length?fetchAll(()=>sb.from('trip_members').select('trip_id,user_id,state,role,track,updated_at').in('trip_id',liveIds).order('trip_id').order('user_id')):{data:[]},fetchAll(()=>sb.from('trip_photos').select('trip_id,photo_id,user_id').in('trip_id',photoIds).order('trip_id').order('photo_id'))]);
       for(const m of m1.data||[]){if(!TRIPS.members.has(m.trip_id))TRIPS.members.set(m.trip_id,[]);TRIPS.members.get(m.trip_id).push(m)}
       for(const p of p1.data||[]){if(!TRIPS.photos.has(p.trip_id))TRIPS.photos.set(p.trip_id,[]);TRIPS.photos.get(p.trip_id).push(p);TRIPS.photoTrip.set(p.photo_id,p.trip_id)}}applyTripHidden();
     // 내 로컬 여정이 서버에서 끝났으면(오너가 마침) 여기서도 끝낸다
