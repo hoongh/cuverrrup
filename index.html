@@ -939,7 +939,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-05b'; // shown in trip error sheets
+const APP_BUILD='2026-12-08a'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -1449,7 +1449,7 @@ function buildNearbyList(){const now=Date.now(),HC=myHiddenByCell();
   for(const b of [...blocks.values()].sort((a,c)=>a.d-c.d)){const ps=[];for(const c of b.cells){const cov=coverOf(c);for(const p of c.photos.concat(HC.get(c.key)||[]))ps.push({p,c,isCover:p===cov,d:distM(S.me.lat,S.me.lng,c.lat,c.lng)})}
     ps.sort((a,c)=>scoreOf(c.p,now)-scoreOf(a.p,now));ps.forEach((x,i)=>items.push({p:x.p,c:x.c,d:x.d,idx:i,n:ps.length,mine:b.g===myG,g:b.g,isCover:x.isCover}))}
   return items}
-function buildFollowList(){const keys=orderList('follow',[...S.follows]).filter(k=>!S.followSel.size||S.followSel.has(k)),ps=[],rk=orderRank('follow',[...S.follows]);
+function buildFollowList(allKeys){const keys=orderList('follow',[...S.follows]).filter(k=>allKeys||!S.followSel.size||S.followSel.has(k)),ps=[],rk=orderRank('follow',[...S.follows]);
   const HC=myHiddenByCell();for(const k of keys){for(const c of cellsWithMyHidden(HC)){if(!c.key.startsWith(k))continue;const cov=coverOf(c);for(const p of c.photos.concat(HC.get(c.key)||[]))ps.push({p,c,isCover:p===cov,d:distM(S.me.lat,S.me.lng,c.lat,c.lng),g:k})}}
   ps.sort((a,b)=>(rk.get(a.g)-rk.get(b.g))||(FEED_SORT.follow==='old'?byTaken(a.p,b.p):byNewest(a.p,b.p)));
   return ps.map((x,i)=>({p:x.p,c:x.c,d:x.d,idx:i,n:ps.length,mine:false,g:x.g,grp:x.g,isCover:x.isCover,followed:true}))}
@@ -1544,11 +1544,12 @@ function bindDistPick(){const badge=$('#reels-dist'),pop=$('#dist-pop');if(!badg
   pop.addEventListener('click',e=>{e.stopPropagation();if(suppress){suppress=false;return}const b=e.target.closest('[data-dist]');if(!b)return;const v=+b.dataset.dist;jumpToDist(v);markDist(v);pop.hidden=true});
   document.addEventListener('click',e=>{if(!e.target.closest('#dist-pop')&&!e.target.closest('#reels-dist'))pop.hidden=true});
   $('#reels').addEventListener('scroll',()=>{if(pop.hidden)return;const st=reelState('reels'),it=st.items[Math.min(st.cur,st.items.length-1)];if(it)markDist(it.d)},{passive:true})}
-// 피드 › 전체: 내 주변 5.5km + 팔로우한 지역 + 팔로우한 여정 + 팔로우한 친구의 사진을 합쳐 최신순으로
+// 피드 › 전체: 내 주변 5.5km + 팔로우한 지역(띠에서 고른 것과 상관없이 전부) + 여정 + 친구의 사진을 합쳐 최신순으로.
+// 내 사진은 내 주변 5.5km 안의 것만: 내 여정의 먼 사진(예: 상하이)은 피드 › 여정과 나에서 본다
 const ALL_NEAR_M=5500;
 function buildAllList(){const seen=new Set(),out=[],add=it=>{if(!it||!it.p||seen.has(it.p.id))return;seen.add(it.p.id);out.push(it)};
   for(const it of buildNearbyList())if(it.d<=ALL_NEAR_M)add(it);
-  for(const f of [buildFollowList,buildTripFeedList,buildFriendList]){try{f().forEach(add)}catch(e){console.warn('all feed',e)}}
+  for(const f of [()=>buildFollowList(true),buildTripFeedList,buildFriendList]){try{f().forEach(it=>{if(it&&it.p&&it.p.user.me&&it.d>ALL_NEAR_M)return;add(it)})}catch(e){console.warn('all feed',e)}}
   // 섞인 목록에서도 위쪽 배지(지역 · n/N)가 맞게: 블록별 번호를 다시 매긴다
   out.sort((a,b)=>byNewest(a.p,b.p));const myG=OLC.key(S.me.lat,S.me.lng,4),cnt=new Map();
   const res=out.map(it=>{const g=it.g&&it.g.length>=8?it.g.slice(0,8):it.c.key.slice(0,8);cnt.set(g,(cnt.get(g)||0)+1);return{...it,g,mine:g===myG}});const seenG=new Map();
