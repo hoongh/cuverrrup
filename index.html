@@ -762,7 +762,7 @@ html.ios .screen.cam:is([data-state=live],[data-state=starting]) .cam-stage{marg
       <div class="cam-actions" id="cam-actions">
         <div class="filter-wrap" id="filter-wrap"><button class="filter-btn" id="filter-btn"><span class="sw" id="filter-btn-sw"></span></button><div class="filter-pop" id="filter-pop" hidden></div></div>
         <div class="shoot-group" id="shoot-group"><button class="shutter" id="shutter" aria-label="사진"></button><button class="vidbtn" id="vidbtn" aria-label="동영상"><i></i></button><button class="rec-ext" id="rec-ext" type="button" hidden>+15s</button></div>
-        <div class="cam-right" id="cam-right"><button class="tripbtn cam-flip" id="cam-flip" aria-label="switch camera"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13a2.5 2.5 0 0 1 4.6-1.3M14.5 13a2.5 2.5 0 0 1-4.6 1.3"/><path d="M14.6 10.4v1.6h-1.6M9.4 15.6V14h1.6"/></svg></button><button class="tripbtn" id="trip-btn" aria-label="journey" hidden><svg viewBox="0 0 24 24"><path id="trip-route" d="M5 19L19 5"/><circle id="trip-dot0" cx="5" cy="19" r="2"/><circle id="trip-dot1" cx="19" cy="5" r="2"/></svg></button><div class="zoom-wrap" id="zoom-wrap"><button class="zoom-btn" id="zoom-btn">1x</button><div class="zoom-pop" id="zoom-pop" hidden><div id="zoom-steps"></div><button class="zoom-lens-toggle" id="zoom-lens-toggle" hidden data-i18n="zoom_wrong_lens"></button><div class="zoom-nowide" id="zoom-nowide" hidden data-i18n="zoom_no_wide"></div></div></div></div>
+        <div class="cam-right" id="cam-right"><button class="tripbtn cam-flip" id="cam-flip" aria-label="switch camera"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13a2.5 2.5 0 0 1 4.6-1.3M14.5 13a2.5 2.5 0 0 1-4.6 1.3"/><path d="M14.6 10.4v1.6h-1.6M9.4 15.6V14h1.6"/></svg></button><button class="tripbtn" id="trip-btn" aria-label="journey"><svg viewBox="0 0 24 24"><path id="trip-route" d="M5 19L19 5"/><circle id="trip-dot0" cx="5" cy="19" r="2"/><circle id="trip-dot1" cx="19" cy="5" r="2"/></svg></button><div class="zoom-wrap" id="zoom-wrap"><button class="zoom-btn" id="zoom-btn">1x</button><div class="zoom-pop" id="zoom-pop" hidden><div id="zoom-steps"></div><button class="zoom-lens-toggle" id="zoom-lens-toggle" hidden data-i18n="zoom_wrong_lens"></button><div class="zoom-nowide" id="zoom-nowide" hidden data-i18n="zoom_no_wide"></div></div></div></div>
       </div>
       <div class="cam-note" id="cam-note"><span data-i18n="cam_note"></span> <span data-i18n="rec_hint"></span></div>
     </div>
@@ -782,7 +782,7 @@ html.ios .screen.cam:is([data-state=live],[data-state=starting]) .cam-stage{marg
     <div class="phone-mode" id="phone-mode" hidden>
       <label class="btn primary big"><span data-i18n="take_photo"></span><input type="file" accept="image/*" capture="environment" id="phone-photo" hidden></label>
       <label class="btn ghost big"><span data-i18n="take_video"></span><input type="file" accept="video/*" capture="environment" id="phone-video" hidden></label>
-      <label class="btn ghost big trip-big" id="trip-btn-phone" hidden><span data-i18n="trip_start"></span></label>
+      <label class="btn ghost big trip-big" id="trip-btn-phone"><span data-i18n="trip_start"></span></label>
       <p class="hint" data-i18n="phone_hint"></p>
       <button class="btn ghost" data-cammode="app" data-i18n="back_to_app_cam"></button>
     </div>
@@ -939,7 +939,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-08b'; // shown in trip error sheets
+const APP_BUILD='2026-12-11a'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -2285,8 +2285,8 @@ function tripRemote(){if(!TRIP.id)return{pts:[],photos:[]};const me=S.user&&S.us
   return{pts,photos}}
 function tripView(){if(S.tripMap==='live'){const me=S.user&&S.user.id,isOwner=!TRIP.owner||TRIP.owner===me,r=tripRemote(),own=isOwner?TRIP.pts:[];return{pts:own.concat(r.pts),own,remote:r.pts,photos:TRIP.photos.concat(r.photos),live:true}}return S.tripMap}
 function updateTimerMulti(){const tm=$('#trip-timer');if(!tm)return;const n=activeTrips().length;tm.hidden=!n;tm.classList.toggle('multi',n>1);const lb=tm.querySelector('.trip-lbl');if(lb)lb.textContent=n>1?t('trip_live')+' · '+n:t('trip_live');if(!TRIP.on&&n===1){const a=activeTrips()[0];$('#trip-time').textContent=fmtDur(Date.now()-a.start)}}
-function updateTripUI(){document.body.classList.toggle('trip-on',TRIP.on||tripExtras().length>0);$('#trip-timer').hidden=!TRIP.on;$('#trip-btn').classList.toggle('on',TRIP.on);
-  updateTimerMulti();const lab=TRIP.on?t('trip_stop'):t('trip_start');$('#trip-btn').setAttribute('aria-label',lab);const pb=$('#trip-btn-phone span');if(pb)pb.textContent=lab;
+function updateTripUI(){document.body.classList.toggle('trip-on',TRIP.on||tripExtras().length>0);$('#trip-timer').hidden=!TRIP.on;$('#trip-btn').classList.toggle('on',TRIP.on||tripExtras().length>0);
+  updateTimerMulti();const lab=t('trip_start');$('#trip-btn').setAttribute('aria-label',lab);const pb=$('#trip-btn-phone span');if(pb)pb.textContent=lab;
   if(TRIP.on){$('#trip-time').textContent=fmtDur(Date.now()-TRIP.start);
     if(!tripTick)tripTick=setInterval(()=>{$('#trip-time').textContent=fmtDur(Date.now()-TRIP.start);const st=$('#trip-stat');if(st&&S.tripMap==='live')st.firstElementChild.textContent=`${fmtDist(tripDist(TRIP.pts))} · ${fmtDur(Date.now()-TRIP.start)}`},1000);
     if(!tripPoll)tripPoll=setInterval(()=>{if(document.visibilityState==='visible')freshFix()},10000)}
