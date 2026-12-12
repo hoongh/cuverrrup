@@ -939,7 +939,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-11a'; // shown in trip error sheets
+const APP_BUILD='2026-12-12a'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -3059,7 +3059,7 @@ function setCamState(st){S.cam.state=st;{const sc=$('#screen-camera');if(sc)sc.d
 let camMode=localStorage.getItem('ctw-cammode')||'phone';
 function setCamMode(m){camMode=m;localStorage.setItem('ctw-cammode',m);$$('[data-cammode]').forEach(b=>b.classList.toggle('on',b.dataset.cammode===m));if(S.tab!=='camera')return;if(m==='phone'){stopCamera();S.cam.stream=null;setCamState('phone')}else{startCamera()}}
 async function startCamera(){if(camMode==='phone'){setCamState('phone');return}if(S.cam.stream){setCamState(S.cam.shot?'review':'live');return}setCamState('starting');
-  try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no-media');const vc=Object.assign(CAM.dev&&CAM.facing!=='user'?{deviceId:{exact:CAM.dev}}:{facingMode:{ideal:CAM.facing==='user'?'user':'environment'}},{width:{ideal:4032},height:{ideal:3024},aspectRatio:{ideal:4/3}});let st;try{st=await navigator.mediaDevices.getUserMedia({video:vc,audio:true})}catch(e1){try{st=await navigator.mediaDevices.getUserMedia({video:vc,audio:false})}catch(e2){CAM.dev=null;st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:CAM.facing==='user'?'user':'environment'}},audio:false})}}
+  try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no-media');const vc=Object.assign(CAM.dev&&CAM.facing!=='user'?{deviceId:{exact:CAM.dev}}:{facingMode:{ideal:CAM.facing==='user'?'user':'environment'}},{width:{ideal:4032},height:{ideal:3024},aspectRatio:{ideal:4/3}});let st;try{st=await navigator.mediaDevices.getUserMedia({video:vc,audio:VIDEO_AUDIO})}catch(e1){try{st=await navigator.mediaDevices.getUserMedia({video:vc,audio:false})}catch(e2){CAM.dev=null;st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:CAM.facing==='user'?'user':'environment'}},audio:false})}}
     S.cam.stream=st;const v=$('#video');v.srcObject=st;v.classList.toggle('selfie',CAM.facing==='user');if(IS_IOS&&!v.__fit){v.__fit=1;v.addEventListener('loadedmetadata',fitCamVideo);v.addEventListener('resize',fitCamVideo);window.addEventListener('resize',()=>setTimeout(fitCamVideo,50))}await v.play().catch(()=>{});fitCamVideo();setTimeout(fitCamVideo,300);CAM.cur=st.getVideoTracks()[0].getSettings().deviceId||CAM.dev;if(!CAM.defaultDev)CAM.defaultDev=CAM.cur;buildZoomChips();applyZoomValue();buildFilterPop();listLenses();st.getVideoTracks()[0].onended=()=>{if(S.cam.stream===st&&S.tab==='camera'&&!REC.on){S.cam.stream=null;setTimeout(()=>{if(S.tab==='camera'&&!S.cam.stream)startCamera()},800)}};if(S.tab==='camera')setCamState('live');else stopCamera()}
   catch(e){console.warn('camera unavailable',e);if(S.tab==='camera')setCamState('fallback')}}
 // 셀카 ↔ 후면: 스트림을 다시 연다 (셀카는 미리보기만 거울처럼 보이고, 찍힌 사진은 그대로)
@@ -3194,14 +3194,18 @@ function canvasBlob(c,q){return new Promise(res=>c.toBlob(res,'image/jpeg',q))}
 const REC={on:false,lo:null,hi:null,loChunks:[],hiChunks:[],raf:0,timer:0,t0:0,canvas:null,mime:'',max:15};
 const REC_STEP=15,REC_CAP=180;
 function extendRecording(){if(!REC.on)return;REC.max=Math.min(REC_CAP,REC.max+REC_STEP);const b=$('#rec-ext');if(b){b.hidden=REC.max>=REC_CAP;b.textContent=t('rec_ext',{s:REC_STEP})}}
-function pickMime(){for(const m of ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'])if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return ''}
-function startRecording(){if(REC.on||!S.cam.stream||!window.MediaRecorder)return false;const mime=pickMime();if(!mime){toast(t('novideo'));return false}const v=$('#video');if(!v.videoWidth)return false;
+// 동영상 소리: 통화용 처리(에코 제거·잡음 억제·자동 음량)를 끄고 그대로 녹음한다 — 켜져 있으면 소리가 먹먹하고 크기가 출렁였다
+const VIDEO_AUDIO={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2},sampleRate:{ideal:48000}};
+// 녹음 형식: 소리가 있으면 소리 코덱까지 적힌 형식을 먼저 고른다. 'video/mp4;codecs=avc1'처럼 영상 코덱만 적으면 소리가 빠진 파일이 됐다(원본 무음)
+function pickMime(withAudio){const A=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4;codecs="avc1.42E01E, mp4a.40.2"','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/mp4','video/webm'],V=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  for(const m of (withAudio?A:V))if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return ''}
+function startRecording(){if(REC.on||!S.cam.stream||!window.MediaRecorder)return false;const at0=S.cam.stream.getAudioTracks().find(t=>t.readyState==='live'),mime=pickMime(!!at0);if(!mime){toast(t('novideo'));return false}const v=$('#video');if(!v.videoWidth)return false;
   const c=document.createElement('canvas');c.width=720;c.height=960;const cx=c.getContext('2d');REC.canvas=c;REC.mime=mime;
   const sw=v.videoWidth,sh=v.videoHeight;let cw=sw,ch=sh;if(sw/sh>3/4)cw=sh*3/4;else ch=sw*4/3;const dz=digitalZ();cw/=dz;ch/=dz;const sx=(sw-cw)/2,sy=(sh-ch)/2;
   const draw=()=>{cx.drawImage(v,sx,sy,cw,ch,0,0,720,960);REC.raf=requestAnimationFrame(draw)};draw();
-  const cs=c.captureStream(24);const at=S.cam.stream.getAudioTracks()[0];if(at)cs.addTrack(at);
+  const cs=c.captureStream(24);const at=at0||null;REC.clones=[];const mic=()=>{const k=at.clone();REC.clones.push(k);return k};if(at)cs.addTrack(mic());
   REC.loChunks=[];REC.hiChunks=[];
-  try{REC.lo=new MediaRecorder(cs,{mimeType:mime,videoBitsPerSecond:1400000,audioBitsPerSecond:64000});let hiStream=S.cam.stream;if(dz>1){const hc=document.createElement('canvas');hc.width=1080;hc.height=1440;const hx=hc.getContext('2d');const hd=()=>{hx.drawImage(v,sx,sy,cw,ch,0,0,1080,1440);REC.raf2=requestAnimationFrame(hd)};hd();hiStream=hc.captureStream(30);if(at)hiStream.addTrack(at)}REC.hi=new MediaRecorder(hiStream,{mimeType:mime,videoBitsPerSecond:6000000})}catch(e){console.warn(e);cancelAnimationFrame(REC.raf);toast(t('novideo'));return false}
+  try{REC.lo=new MediaRecorder(cs,{mimeType:mime,videoBitsPerSecond:1400000,audioBitsPerSecond:128000});let hiStream=new MediaStream(S.cam.stream.getVideoTracks().concat(at?[mic()]:[]));if(dz>1){const hc=document.createElement('canvas');hc.width=1080;hc.height=1440;const hx=hc.getContext('2d');const hd=()=>{hx.drawImage(v,sx,sy,cw,ch,0,0,1080,1440);REC.raf2=requestAnimationFrame(hd)};hd();hiStream=hc.captureStream(30);if(at)hiStream.addTrack(mic())}REC.hi=new MediaRecorder(hiStream,{mimeType:mime,videoBitsPerSecond:6000000,audioBitsPerSecond:192000})}catch(e){console.warn(e);cancelAnimationFrame(REC.raf);toast(t('novideo'));return false}
   REC.lo.ondataavailable=e=>{if(e.data.size)REC.loChunks.push(e.data)};REC.hi.ondataavailable=e=>{if(e.data.size)REC.hiChunks.push(e.data)};
   REC.lo.start(250);REC.hi.start(250);REC.on=true;REC.t0=performance.now();REC.pressTs=Date.now();REC.pressFix=shutterFix();
   const tc=document.createElement('canvas');tc.width=240;tc.height=320;tc.getContext('2d').drawImage(v,sx,sy,cw,ch,0,0,240,320);REC.poster=tc;
@@ -3209,7 +3213,7 @@ function startRecording(){if(REC.on||!S.cam.stream||!window.MediaRecorder)return
   REC.timer=setInterval(()=>{const el=Math.min(REC.max,(performance.now()-REC.t0)/1000);$('#vidbtn').style.setProperty('--p',(el/REC.max*360)+'deg');$('#cam-status').textContent=`${t('recording')} ${el.toFixed(1)}s / ${REC.max}s`;if(el>=REC.max)stopRecording()},100);return true}
 function stopRecording(){if(!REC.on)return;REC.on=false;clearInterval(REC.timer);cancelAnimationFrame(REC.raf);cancelAnimationFrame(REC.raf2||0);$('#vidbtn').classList.remove('rec');$('#vidbtn').style.setProperty('--p','0deg');$('#shutter').disabled=S.me.src!=='gps';const ext=$('#rec-ext');if(ext)ext.hidden=true;$('#cam-actions').classList.remove('recording');
   const done=[];for(const r of [REC.lo,REC.hi])done.push(new Promise(res=>{r.onstop=res;try{r.stop()}catch(e){res()}}));
-  Promise.all(done).then(()=>{const ext=REC.mime.includes('mp4')?'mp4':'webm';S.cam.video={lo:new Blob(REC.loChunks,{type:REC.mime}),hi:new Blob(REC.hiChunks,{type:REC.mime}),ext,poster:REC.poster};
+  Promise.all(done).then(()=>{for(const k of REC.clones||[])try{k.stop()}catch(e){}REC.clones=[];const ext=REC.mime.includes('mp4')?'mp4':'webm';S.cam.video={lo:new Blob(REC.loChunks,{type:REC.mime}),hi:new Blob(REC.hiChunks,{type:REC.mime}),ext,poster:REC.poster};
     if(S.cam.video.lo.size<1000){S.cam.video=null;toast(t('novideo'));return}
     S.cam.shot=REC.poster;S.cam.shotTs=REC.pressTs||Date.now();S.cam.orig=null;S.cam.origBlob=null;S.cam.stickers=[];S.cam.sel=null;$('#caption').value='';setTool(null);renderStickers();
     const vd=$('#shot-video');vd.src=URL.createObjectURL(S.cam.video.lo);vd.muted=true;vd.play().catch(()=>{});setCamState('review');S.cam.fix=REC.pressFix||null;$('#cam-status').textContent=S.cam.fix?t('fix_ok',{m:Math.round(S.cam.fix.acc||0)}):t('fixing');
@@ -3221,7 +3225,7 @@ function handlePhoneFile(f){const url=URL.createObjectURL(f),im=new Image();S.ca
 async function handlePhoneVideo(f){const vPressFix=shutterFix(),vArrived=Date.now();let vTs=vArrived;toast(t('video_convert',{p:0}));const url=URL.createObjectURL(f);const v=document.createElement('video');v.src=url;v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');
   try{await new Promise((res,rej)=>{v.onloadedmetadata=res;v.onerror=rej});const dur=Math.min(15,v.duration||15);if(isFinite(v.duration)&&v.duration>0)vTs=vArrived-Math.round(v.duration*1000);if((v.duration||0)>15.5)toast(t('video_too_long'));
     const vw=v.videoWidth,vh=v.videoHeight;const c=document.createElement('canvas');c.width=720;c.height=960;const cx=c.getContext('2d');let cw=vw,ch=vh;if(vw/vh>3/4)cw=vh*3/4;else ch=vw*4/3;const sx=(vw-cw)/2,sy=(vh-ch)/2;
-    const mime=pickMime();if(!mime||!c.captureStream)throw new Error('nomr');const cs=c.captureStream(24);let aud=null;try{const ms=v.captureStream?v.captureStream():(v.mozCaptureStream?v.mozCaptureStream():null);aud=ms&&ms.getAudioTracks()[0]}catch(e){}if(aud)cs.addTrack(aud);
+    if(!c.captureStream)throw new Error('nomr');const cs=c.captureStream(24);let aud=null;try{const ms=v.captureStream?v.captureStream():(v.mozCaptureStream?v.mozCaptureStream():null);aud=ms&&ms.getAudioTracks()[0]}catch(e){}if(aud)cs.addTrack(aud);const mime=pickMime(!!aud);if(!mime)throw new Error('nomr');
     const rec=new MediaRecorder(cs,{mimeType:mime,videoBitsPerSecond:1400000,audioBitsPerSecond:64000});const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
     v.muted=!aud;v.currentTime=0;await v.play();rec.start(250);let raf;const t0=performance.now();const poster=document.createElement('canvas');poster.width=240;poster.height=320;let gotPoster=false;
     await new Promise(res=>{const draw=()=>{cx.drawImage(v,sx,sy,cw,ch,0,0,720,960);if(!gotPoster&&v.currentTime>0.2){poster.getContext('2d').drawImage(c,0,0,240,320);gotPoster=true}const el=(performance.now()-t0)/1000;if(el%1<0.05)toast(t('video_convert',{p:Math.min(99,Math.round(el/dur*100))}));if(v.ended||v.currentTime>=dur||el>dur+1){res()}else raf=requestAnimationFrame(draw)};draw()});
