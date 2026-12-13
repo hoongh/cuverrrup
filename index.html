@@ -939,7 +939,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-13a'; // shown in trip error sheets
+const APP_BUILD='2026-12-13b'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -1554,30 +1554,34 @@ function bindDistPick(){const badge=$('#reels-dist'),pop=$('#dist-pop');if(!badg
   pop.addEventListener('click',e=>{e.stopPropagation();if(suppress){suppress=false;return}const b=e.target.closest('[data-dist]');if(!b)return;const v=+b.dataset.dist;jumpToDist(v);markDist(v);pop.hidden=true});
   document.addEventListener('click',e=>{if(!e.target.closest('#dist-pop')&&!e.target.closest('#reels-dist'))pop.hidden=true});
   $('#reels').addEventListener('scroll',()=>{if(pop.hidden)return;const st=reelState('reels'),it=st.items[Math.min(st.cur,st.items.length-1)];if(it)markDist(it.d)},{passive:true})}
-// 피드 › 전체: 내 주변 5.5km + 팔로우한 지역(띠에서 고른 것과 상관없이 전부) + 여정 + 친구의 사진을 합쳐, 아래 rankAllFeed로 섞어 보여 준다.
-// 내 사진은 내 주변 5.5km 안의 것만: 내 여정의 먼 사진(예: 상하이)은 피드 › 여정과 나에서 본다
+// 피드 › 전체: 내가 볼 수 있는 사진 전부를 점수로 줄 세운다 (거리로 자르지 않는다).
+// 거리는 점수: 5.5km 안은 그대로(가까울수록 조금 위), 밖은 거리에 따라 서서히 낮아진다(10km ≈0.74, 100km ≈0.23, 300km ≈0.14).
+// 친구·팔로우한 지역·팔로우·참여한 남의 여정은 거리를 거의 안 탄다(0.9 이상). 새로움(반감기 2일)이 가장 크게 작용해서
+// 친구가 어제 300km 밖에서 찍은 사진은 빨리 나오고, 친구의 두 달 전 사진보다는 내가 어제 10km에서 찍은 사진이 위다.
 const ALL_NEAR_M=5500;
-// 전체 순서: 단순 최신순이면 한 사람이 한자리에서 몰아 찍은 사진(예: 상하이 27장)이 화면을 줄줄이 채웠다.
-// 점수 = 새로움(반감기 2일) × 반응(좋아요·댓글) × 출처(친구·팔로우한 여정 조금 위, 주변은 가까울수록) × 사람(내 사진은 조금 아래).
-// 그다음 위에서부터 하나씩 고르며, 바로 앞쪽에 같은 사람·같은 275m 구역·같은 '몰아 찍기'(같은 사람 15분 안)가 있으면 뒤로 민다. 사진은 하나도 빠지지 않는다
+function allDistF(d){d=d||0;return d<=ALL_NEAR_M?1+.3*(1-d/ALL_NEAR_M):Math.sqrt(ALL_NEAR_M/d)}
 function rankAllFeed(items){const now=Date.now(),H=3600e3;
   const score=it=>{const p=it.p,age=Math.max(0,now-p.ts)/H,rec=Math.pow(.5,age/48),eng=1+.35*Math.log1p((p.likes||0)+2*((S.ccount&&S.ccount.get(p.id))||0)),
-    src=it.src==='friend'?1.15:it.src==='trip'?1.1:it.src==='area'?1:1+.3*Math.max(0,1-(it.d||0)/ALL_NEAR_M),who=p.user.me?.6:1;return rec*eng*src*who};
+    rel=!p.user.me&&it.rel,dist=rel?Math.max(.9,allDistF(it.d)):allDistF(it.d),src=rel==='friend'?1.15:rel==='trip'?1.1:1,who=p.user.me?.6:1;return rec*eng*dist*src*who};
   const pool=items.map(it=>({it,s:score(it),u:it.p.user.id||('anon:'+(it.p.path||'').split('/')[0]),g:(it.p.key||'').slice(0,8),ts:it.p.ts}));
   pool.sort((a,b)=>(b.s-a.s)||byNewest(a.it.p,b.it.p));
   const out=[],recent=[],LIM=Math.min(pool.length,400);
   for(let k=0;k<LIM;k++){let bi=0,bv=-1;
-    for(let i=0;i<pool.length&&i<120;i++){const c=pool[i];if(!c)continue;let pen=1;
+    for(let i=0;i<pool.length&&i<120;i++){const c=pool[i];let pen=1;
       for(let j=0;j<recent.length;j++){const r=recent[j],near=j>=recent.length-3;if(r.u===c.u){pen*=near?.45:.8;if(Math.abs(r.ts-c.ts)<15*60e3)pen*=.5}if(near&&r.g===c.g)pen*=.65}
       const v=c.s*pen;if(v>bv){bv=v;bi=i}}
     const c=pool.splice(bi,1)[0];out.push(c.it);recent.push(c);if(recent.length>6)recent.shift()}
   return out.concat(pool.map(c=>c.it))}
-function buildAllList(){const seen=new Set(),out=[],add=it=>{if(!it||!it.p||seen.has(it.p.id))return;seen.add(it.p.id);out.push(it)};
-  for(const it of buildNearbyList())if(it.d<=ALL_NEAR_M){it.src='near';add(it)}
-  for(const [f,src] of [[()=>buildFollowList(true),'area'],[buildTripFeedList,'trip'],[buildFriendList,'friend']]){try{f().forEach(it=>{if(it&&it.p&&it.p.user.me&&it.d>ALL_NEAR_M)return;if(it&&!seen.has(it.p&&it.p.id))it.src=src;add(it)})}catch(e){console.warn('all feed',e)}}
+function buildAllList(){const seen=new Set(),out=[],rel=new Map();
+  // 관계 표시: 친구 > 팔로우·참여한 남의 여정 > 팔로우한 지역 (이 사진들은 거리를 거의 안 탄다). 같은 사진은 한 번만
+  for(const [f,tag] of [[buildFriendList,'friend'],[buildTripFeedList,'trip'],[()=>buildFollowList(true),'area']]){try{for(const it of f()){if(!it||!it.p)continue;if(!rel.has(it.p.id))rel.set(it.p.id,tag);if(!seen.has(it.p.id)){seen.add(it.p.id);out.push(it)}}}catch(e){console.warn('all feed',e)}}
+  // 나머지: 지도에 있는 모든 사진(+ 내가 숨긴 사진). 거리는 점수로만
+  for(const it of buildNearbyList()){if(seen.has(it.p.id))continue;seen.add(it.p.id);out.push(it)}
+  for(const it of out)it.rel=rel.get(it.p.id)||null;
+  const ranked=rankAllFeed(out);
   // 섞인 목록에서도 위쪽 배지(지역 · n/N)가 맞게: 블록별 번호를 다시 매긴다
-  const ranked=rankAllFeed(out);out.length=0;out.push(...ranked);const myG=OLC.key(S.me.lat,S.me.lng,4),cnt=new Map();
-  const res=out.map(it=>{const g=it.g&&it.g.length>=8?it.g.slice(0,8):it.c.key.slice(0,8);cnt.set(g,(cnt.get(g)||0)+1);return{...it,g,mine:g===myG}});const seenG=new Map();
+  const myG=OLC.key(S.me.lat,S.me.lng,4),cnt=new Map();
+  const res=ranked.map(it=>{const g=it.g&&it.g.length>=8?it.g.slice(0,8):it.c.key.slice(0,8);cnt.set(g,(cnt.get(g)||0)+1);return{...it,g,mine:g===myG}});const seenG=new Map();
   for(const it of res){const i=seenG.get(it.g)||0;seenG.set(it.g,i+1);it.idx=i;it.n=cnt.get(it.g)}return res}
 function allToTop(){const el=$('#areels');if(!el)return;el.scrollTo({top:0,behavior:'auto'})}
 function renderAll(reset){renderReels('areels',reset?buildAllList():null,reset,emptyReel(t('feed_empty'),t('all_empty_p'),`<button class="btn primary" data-goto="camera">${t('do_cover')}</button>`))}
