@@ -500,6 +500,8 @@ h2{font-size:17px;font-weight:400;letter-spacing:-.01em;margin:28px 0 12px}
 .jsel-order{position:absolute;left:6px;top:6px;min-width:24px;height:24px;padding:0 5px;border-radius:12px;background:var(--sky);color:#141A24;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;font-family:var(--mono)}
 .jcard-wrap{width:100%;border-radius:14px;overflow:hidden;margin:14px 0;background:#000}
 #journey-canvas{width:100%;height:auto;display:block}
+/* 여정 릴스(전체 화면) 위에서 연 시트(사진 수정 등)는 릴스보다 위에 뜬다 — 예전엔 릴스 뒤에 열려 ‹ 뒤로를 눌러야 보였다 */
+#sheet.above{z-index:93}#backdrop.above{z-index:92}
 .jreels{position:fixed;inset:0;background:#000;z-index:90}
 .jreels[hidden]{display:none}
 .jreels-bar{position:absolute;top:0;left:0;right:0;z-index:7;display:flex;align-items:center;gap:12px;padding:calc(10px + var(--safe-top)) 14px 10px;background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,0));pointer-events:none}.jreels-bar .ov-back{pointer-events:auto}.jreels-bar .ov-title{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
@@ -939,7 +941,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-13b'; // shown in trip error sheets
+const APP_BUILD='2026-12-13c'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -1269,7 +1271,7 @@ function onTap(x,y){if(S.tripMap){const id=tripPhotoAt(x,y);if(id)openPhotoSheet
 // ---------- 시트
 const sheetStack=[];
 function pushSheet(){if(S.sheet&&$('#sheet').classList.contains('open'))sheetStack.push({...S.sheet,scroll:$('#sheet-body').scrollTop})}
-function openSheet(html){{const os=$('#ti-strip');if(os)os.remove();$('#sheet-body').classList.remove('has-jstrip','jstrip-open')}const back=sheetStack.length?`<button class="sh-back link" data-act="back">‹ ${t('back')}</button>`:'';$('#sheet-body').innerHTML=back+html;$('#sheet-body').scrollTop=0;$('#sheet').classList.add('open');$('#backdrop').classList.add('open');mountPhotos($('#sheet-body'))}
+function openSheet(html){{const os=$('#ti-strip');if(os)os.remove();$('#sheet-body').classList.remove('has-jstrip','jstrip-open')}const back=sheetStack.length?`<button class="sh-back link" data-act="back">‹ ${t('back')}</button>`:'';$('#sheet-body').innerHTML=back+html;$('#sheet-body').scrollTop=0;$('#sheet').classList.add('open');$('#backdrop').classList.add('open');{const up=!$('#jreels').hidden;$('#sheet').classList.toggle('above',up);$('#backdrop').classList.toggle('above',up)}mountPhotos($('#sheet-body'))}
 function closeSheet(){$('#sheet').classList.remove('open');$('#backdrop').classList.remove('open');S.sheet=null;S.selected=null;sheetStack.length=0;requestRender()}
 function autoCloseSheet(delay){const mine=S.sheet,body=$('#sheet-body');let done=false;
   const cancel=()=>{done=true};body.addEventListener('pointerdown',cancel,{once:true});
