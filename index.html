@@ -941,7 +941,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-13c'; // shown in trip error sheets
+const APP_BUILD='2026-12-15a'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -1455,12 +1455,12 @@ const scoreOf=(p,now)=>p.likes+2/(1+(now-p.ts)/86400000);
 // 내 피드에는 내가 숨긴 사진도 (숨김 스티커와 함께) 보인다. 다른 사람에게는 그대로 안 보인다
 function myHiddenByCell(){const m=new Map();for(const p of S.photos.values())if(p.user.me&&p.hidden&&!MUTED.has(p.id)){let a=m.get(p.key);if(!a)m.set(p.key,a=[]);a.push(p)}return m}
 function cellsWithMyHidden(HC){const out=[...S.world.values()].filter(c=>c.photos.length);for(const k of HC.keys()){const c=S.world.get(k);if(!(c&&c.photos.length)){const b=OLC.bounds(k);out.push({key:k,lat:b.lat,lng:b.lng,photos:[]})}}return out}
-function buildNearbyList(){const now=Date.now(),HC=myHiddenByCell();
-  const blocks=new Map();for(const c of cellsWithMyHidden(HC)){const g=c.key.slice(0,8);if(!blocks.has(g))blocks.set(g,{g,cells:[],d:Infinity});const b=blocks.get(g);b.cells.push(c);b.d=Math.min(b.d,distM(S.me.lat,S.me.lng,c.lat,c.lng))}
-  const myG=OLC.key(S.me.lat,S.me.lng,4),items=[];
-  for(const b of [...blocks.values()].sort((a,c)=>a.d-c.d)){const ps=[];for(const c of b.cells){const cov=coverOf(c);for(const p of c.photos.concat(HC.get(c.key)||[]))ps.push({p,c,isCover:p===cov,d:distM(S.me.lat,S.me.lng,c.lat,c.lng)})}
-    ps.sort((a,c)=>scoreOf(c.p,now)-scoreOf(a.p,now));ps.forEach((x,i)=>items.push({p:x.p,c:x.c,d:x.d,idx:i,n:ps.length,mine:b.g===myG,g:b.g,isCover:x.isCover}))}
-  return items}
+// 주변: 지금 위치에서 가까운 사진부터 (같은 거리면 최신부터). 예전엔 275m 구역끼리 묶고(구역은 가장 가까운 칸 기준) 구역 안은 좋아요·최신 순이라
+// 같은 구역의 250m 사진(좋아요 많음)이 10m 사진보다, 그 구역 전체가 옆 구역의 더 가까운 사진보다 먼저 나왔다. 위쪽 배지(지역 · n/N)는 이 순서에 맞춰 구역별로 다시 센다
+function buildNearbyList(){const HC=myHiddenByCell(),myG=OLC.key(S.me.lat,S.me.lng,4),ps=[];
+  for(const c of cellsWithMyHidden(HC)){const cov=coverOf(c),d=distM(S.me.lat,S.me.lng,c.lat,c.lng);for(const p of c.photos.concat(HC.get(c.key)||[]))ps.push({p,c,d,isCover:p===cov,g:c.key.slice(0,8)})}
+  ps.sort((a,b)=>(a.d-b.d)||byNewest(a.p,b.p));const cnt=new Map();for(const x of ps)cnt.set(x.g,(cnt.get(x.g)||0)+1);const seen=new Map();
+  return ps.map(x=>{const i=seen.get(x.g)||0;seen.set(x.g,i+1);return{p:x.p,c:x.c,d:x.d,idx:i,n:cnt.get(x.g),mine:x.g===myG,g:x.g,isCover:x.isCover}})}
 function buildFollowList(allKeys){const keys=orderList('follow',[...S.follows]).filter(k=>allKeys||!S.followSel.size||S.followSel.has(k)),ps=[],rk=orderRank('follow',[...S.follows]);
   const HC=myHiddenByCell();for(const k of keys){for(const c of cellsWithMyHidden(HC)){if(!c.key.startsWith(k))continue;const cov=coverOf(c);for(const p of c.photos.concat(HC.get(c.key)||[]))ps.push({p,c,isCover:p===cov,d:distM(S.me.lat,S.me.lng,c.lat,c.lng),g:k})}}
   ps.sort((a,b)=>(rk.get(a.g)-rk.get(b.g))||(FEED_SORT.follow==='old'?byTaken(a.p,b.p):byNewest(a.p,b.p)));
