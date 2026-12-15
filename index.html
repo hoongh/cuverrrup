@@ -945,7 +945,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-15c'; // shown in trip error sheets
+const APP_BUILD='2026-12-15d'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -2590,7 +2590,7 @@ async function pollTripsRun(){
     for(const x of TRIPS.mine){if(TRIP.on||TRIP_SEEN.has('att:'+x.id))continue;const own=x.owner===S.user.id;if(own&&(Date.now()-tripMs(x.started_at)>12*3600e3||Date.now()-(TRIPS.finishedAt||0)<600e3))continue;attachLocalTrip(x);break}
     // 끝난 여정의 카드 받기
     for(const x of TRIPS.all){if(x.ended_at&&x.card&&(x.owner===S.user.id||['owner','joined'].includes(TRIPS.myState.get(x.id))))importTripCard(x)}
-    if(!TRIP.on)promoteExtra();else if(!TRIP.id)adoptLocalTrip();setTimeout(repairCardless,0);updateTripsUI();updateTimerMulti();tripPopups();if(applyPriv()){if(S.tab==='feed')renderFeed(true);if(S.tab==='all')renderAll(true);if(S.tab==='follow')renderFollow(true);if(S.tab==='friends')renderFriends(true)}
+    if(!TRIP.on)promoteExtra();else if(!TRIP.id)adoptLocalTrip();setTimeout(()=>{dedupMyJourneys();repairCardless()},0);updateTripsUI();updateTimerMulti();tripPopups();if(applyPriv()){if(S.tab==='feed')renderFeed(true);if(S.tab==='all')renderAll(true);if(S.tab==='follow')renderFollow(true);if(S.tab==='friends')renderFriends(true)}
     if(S.tab==='trips')renderTrips(true);if(S.tab==='journeys')renderJourneys();if(S.tab==='profile')renderTripStats();if(S.tripMap==='live'){updateTripBar();requestRender()}
     if(S.sheet&&S.sheet.type==='tripMembers'&&TRIPS.all.some(x=>x.id===S.sheet.key))openTripMembers(S.sheet.key,true)}
   catch(e){console.warn('pollTrips',e)}finally{TRIPS.busy=false;TRIPS.ts=Date.now()}}
@@ -2606,6 +2606,25 @@ async function adoptLocalTrip(){if(!sb||!S.user||!TRIP.on||TRIP.id||adoptLocalTr
 // 마치기가 중간에 멈춰 카드 없이 끝난 내 여정(사진은 trip_photos에 남아 있음)을 다시 카드로 만든다: 사진·경로·이름·본문 그대로, 서버에도 올린다.
 // 지운 여정(TRIP_HIDE)·사진 없는 여정·폰에 이미 있는 카드는 건드리지 않고, 한 여정에 최대 3번까지만 시도한다
 const REPAIR_N=(()=>{try{return JSON.parse(localStorage.getItem('ctw-trip-repair')||'{}')}catch(e){return{}}})();
+// 같은 여정이 두 장: 마치기가 중간에 멈춘 여정은 폰에 '서버 여정과 연결 안 된' 카드가 남았고, 나중에 복구가 서버 사진 줄로 카드를
+// 하나 더 만들었다(사진 수도 서로 다름). 이름이 같고 사진이 겹치거나 사흘 안에 만든 내 카드끼리는 하나로 합친다: 사진은 합집합(찍은 순),
+// 서버 여정과 연결된 쪽을 남기고, 서버 카드보다 사진이 많아지면 서버 카드도 같이 고친다
+function sameJourneyCard(a,b){const ta=String(a.title||'').trim(),tb=String(b.title||'').trim();if(!ta||ta!==tb)return false;
+  const ia=new Set(a.ids||[]);if((b.ids||[]).some(id=>ia.has(id)))return true;return !a.tripId!==!b.tripId&&Math.abs((a.ts||0)-(b.ts||0))<3*86400e3}
+function unionIds(...lists){const u=[...new Set(lists.flat().filter(Boolean))];return u.sort((x,y)=>{const a=S.photos.get(x),b=S.photos.get(y);return a&&b?byTaken(a,b):a?-1:b?1:0})}
+function dedupMyJourneys(){if(!S.user)return;const me=S.user.id,list=loadMyJourneys(),mine=j=>!j.owner||j.owner===me;let ch=false;const srvFix=[];
+  for(let i=0;i<list.length;i++){const a=list[i];if(!a||!mine(a))continue;
+    for(let k=i+1;k<list.length;k++){const b=list[k];if(!b||!mine(b)||(a.tripId&&b.tripId&&a.tripId!==b.tripId)||!sameJourneyCard(a,b))continue;
+      const keep=a.tripId||!b.tripId?a:b,drop=keep===a?b:a;keep.ids=unionIds(keep.ids||[],drop.ids||[]);keep.n=keep.ids.length;
+      for(const f of ['body','tags','cover','track','dur','cap'])if(!keep[f]&&drop[f])keep[f]=drop[f];if(!keep.tripId&&drop.tripId)keep.tripId=drop.tripId;
+      list[list.indexOf(drop)]=null;ch=true;if(keep.tripId)srvFix.push(keep)}}
+  // 서버 여정과 연결이 안 된 내 카드: 같은 이름의 내 끝난 서버 여정(카드 있음)이 있으면 그 여정에 붙인다. 카드 없는 여정은 복구(repairCardless)가 서버 사진 줄을 받아 붙인다
+  for(const j of list){if(!j||j.tripId||!mine(j))continue;const x=TRIPS.all.find(z=>z.owner===me&&z.ended_at&&z.card&&String(z.name||'').trim()===String(j.title||'').trim()&&!list.some(o=>o&&o!==j&&o.tripId===z.id)&&(Math.abs(tripMs(z.ended_at)-(j.ts||0))<3*86400e3||(z.card&&(z.card.ids||[]).some(id=>(j.ids||[]).includes(id)))));
+    if(x){j.tripId=x.id;j.ids=unionIds(j.ids||[],(x.card&&x.card.ids)||[],tripPhotoRows(x.id).map(r=>r.photo_id));j.n=j.ids.length;ch=true;srvFix.push(j)}}
+  if(!ch)return;saveMyJourneysList(list.filter(Boolean));
+  for(const j of srvFix){const x=TRIPS.all.find(z=>z.id===j.tripId);if(!x||x.owner!==me||!sb)continue;const cur=(x.card&&x.card.ids)||[];if(x.card&&j.ids.length<=cur.length&&j.ids.every(id=>cur.includes(id)))continue;
+    const card={...(x.card||{}),ids:j.ids,title:x.card&&x.card.title||j.title||x.name||''};x.card=card;sb.from('trips').update({card}).eq('id',x.id).then(r=>{if(r.error)console.warn('dedup card',r.error)})}
+  recomputeTripFeed();if(S.tab==='profile')renderProfile();if(S.tab==='journeys')renderJourneys()}
 async function repairCardless(){if(!sb||!S.user||repairCardless.busy)return;const me=S.user.id,local=loadMyJourneys();
   const cand=TRIPS.all.filter(x=>x.owner===me&&x.ended_at&&!x.card&&!TRIP_HIDE.has(x.id)&&!(x.meta&&x.meta.nocard)&&(REPAIR_N[x.id]||0)<3&&!local.some(j=>j.tripId===x.id));if(!cand.length)return;repairCardless.busy=true;
   try{for(const x of cand){REPAIR_N[x.id]=(REPAIR_N[x.id]||0)+1;try{localStorage.setItem('ctw-trip-repair',JSON.stringify(REPAIR_N))}catch(e){}
@@ -2613,6 +2632,8 @@ async function repairCardless(){if(!sb||!S.user||repairCardless.busy)return;cons
       const ids=[...new Set((rp.data||[]).map(r=>r.photo_id))];if(!ids.length){REPAIR_N[x.id]=9;continue}
       await ensurePhotos(ids);const photos=ids.map(id=>S.photos.get(id)).filter(Boolean).sort(byTaken);if(!photos.length)continue;
       if(local.some(j=>Array.isArray(j.ids)&&j.ids.length===photos.length&&photos.every(p=>j.ids.includes(p.id)))){REPAIR_N[x.id]=9;continue}
+      // 같은 이름의 연결 안 된 카드가 폰에 있으면 새로 만들지 않고 그 카드에 붙인다 (사진은 합침) — 같은 여정이 두 장 되는 걸 막는다
+      {const lj=loadMyJourneys(),o=lj.find(j=>!j.tripId&&(!j.owner||j.owner===me)&&String(j.title||'').trim()===String(x.name||'').trim());if(o){o.tripId=x.id;o.ids=unionIds(o.ids||[],photos.map(p=>p.id));o.n=o.ids.length;saveMyJourneysList(lj);const all=o.ids.map(id=>S.photos.get(id)).filter(Boolean);photos.length=0;photos.push(...all)}}
       const own=(rm.data||[]).find(m=>m.user_id===me),track=downsampleTrack(own&&Array.isArray(own.track)?own.track:[],600),members=(rm.data||[]).filter(m=>['owner','joined'].includes(m.state)).map(m=>m.user_id);
       const meta=tripMetaOf(x),title=x.name||autoJourneyTitle(photos),cap=[...new Set(photos.flatMap(p=>(p.caption||'').match(/#[^\s#]+/g)||[]))].join(' ').slice(0,120),dur=Math.max(0,tripMs(x.ended_at)-tripMs(x.started_at));
       let blob;try{JOURNEY_TRACK=track;JOURNEY_DUR=dur;JOURNEY_MEMBERS=members.length>1?{owner:me,members}:null;const cv=document.createElement('canvas');await renderJourneyCanvas(photos,cap,cv,title);blob=await canvasBlob(cv,0.92)}finally{JOURNEY_TRACK=null;JOURNEY_DUR=0;JOURNEY_MEMBERS=null}
