@@ -79,7 +79,8 @@ button:focus-visible,input:focus-visible{outline:1px solid var(--flag);outline-o
 .ov-title{font-size:14px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .screen.mymap-overlay{z-index:10}
 .map-ctl button{width:40px;height:40px;border-radius:50%;border:1px solid var(--line-2);background:rgba(27,23,20,.85);font-size:20px;font-weight:300;color:var(--ink)}
-.map-sel-layer{position:absolute;inset:0;z-index:5;touch-action:none;cursor:crosshair}.map-sel{position:absolute;right:12px;top:calc(16px + var(--safe-top) + 72px);width:40px;height:40px;border-radius:50%;border:1px solid var(--line-2);background:rgba(27,23,20,.85);z-index:6;display:flex;align-items:center;justify-content:center;padding:0;color:var(--ink)}
+.map-sel-layer{position:absolute;inset:0;z-index:5;touch-action:none;cursor:crosshair}.sh-acts{display:flex;align-items:center;gap:8px;flex:none}.map-jump{width:34px;height:34px;border-radius:50%;border:1px solid var(--line-2);background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0;flex:none}.map-jump svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+.map-sel{position:absolute;right:12px;top:calc(16px + var(--safe-top) + 72px);width:40px;height:40px;border-radius:50%;border:1px solid var(--line-2);background:rgba(27,23,20,.85);z-index:6;display:flex;align-items:center;justify-content:center;padding:0;color:var(--ink)}
 .map-sel i{width:16px;height:16px;border-radius:50%;border:2px solid currentColor}.map-sel.on{background:var(--flag);border-color:var(--flag);color:#fff}.map-sel.on i{border-style:dashed}
 .map-sel b{position:absolute;right:-4px;top:-4px;min-width:18px;height:18px;border-radius:9px;background:#fff;color:#1B1714;font-size:11px;font-weight:600;line-height:18px;text-align:center;padding:0 4px}
 .map-ctl button.loc{font-size:16px;color:var(--flag);border-color:var(--flag)}
@@ -945,7 +946,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-15d'; // shown in trip error sheets
+const APP_BUILD='2026-12-21a'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -1324,14 +1325,17 @@ function cellSheetHTML(key){const cell=S.world.get(key),b=OLC.bounds(key),dist=d
   // In "my cover map" mode my hidden photos in this cell are listed too (they never hold the cover).
   {const hid=myHiddenIn(key);if(hid.length)photos=photos.concat(hid.sort((a,b)=>better(a,b)?-1:1))}
   const likes=photos.reduce((a,p)=>a+p.likes,0),people=new Set(photos.map(p=>p.user.me?'me':p.user.id)).size;
-  let h=`<div class="sh-head"><div><div class="sh-title">${placeTitle(key)}</div><div class="sh-sub"><span class="mono" data-goto-key="${key}">${OLC.format(key)}</span><span>${isHere?t('here'):t('from_me',{d:fmtDist(dist)})}</span></div></div>${followBtn(key)}</div>`;
+  let h=`<div class="sh-head"><div><div class="sh-title">${placeTitle(key)}</div><div class="sh-sub"><span class="mono" data-goto-key="${key}">${OLC.format(key)}</span><span>${isHere?t('here'):t('from_me',{d:fmtDist(dist)})}</span></div></div><div class="sh-acts">${mapJumpBtn(key)}${followBtn(key)}</div></div>`;
   if(photos.length){h+=stats3([photos.length,t('photos')],[likes,t('likes_sum')],[people,t('people')]);
     h+=`<div class="pgrid">${photos.map(p=>pgItem(p,(p===cover?coverMark('pg'):'')+(p.user.me?privBadges(p):''))).join('')}</div>`}
   else h+=`<div class="empty-cell"><div class="big">${t('empty_cell')}</div><p>${t('empty_cell_p')}</p></div>`;
   if(isHere)h+=`<button class="btn primary" data-act="shoot">${photos.length?t('shoot_more'):t('shoot_first')}</button>`;else h+=`<div class="note">${t('must_be_here',{d:fmtDist(dist)})}</div>`;
   h+=`<div class="rule"><span>${t('rule')}</span></div>`;return h}
+// 시트 오른쪽 위(팔로우 왼쪽)의 작은 동그란 지도 버튼: 그 사진이 있는 14m 칸을 커버맵에 띄운다(‹ 뒤로 → 이 시트로)
+const MAP_ICO='<svg viewBox="0 0 24 24"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>';
+function mapJumpBtn(cellKey){return cellKey?`<button class="map-jump" data-goto-key="${cellKey}" aria-label="map">${MAP_ICO}</button>`:''}
 function blockSheetHTML(key){const b=OLC.bounds(key),e=((S.myMapOnly?S.aggMine:S.agg)[b.p]||new Map()).get(key),name=LEVEL_NAME(b.p);
-  let h=`<div class="sh-head"><div><div class="sh-title">${b.p>=4?placeTitle(key):esc(labelFor(key))+' '+name}</div><div class="sh-sub"><span class="mono" data-goto-key="${key}">${OLC.format(key)}</span><span>${name}</span></div></div>${b.p>=2?followBtn(key):''}</div>`;
+  let h=`<div class="sh-head"><div><div class="sh-title">${b.p>=4?placeTitle(key):esc(labelFor(key))+' '+name}</div><div class="sh-sub"><span class="mono" data-goto-key="${key}">${OLC.format(key)}</span><span>${name}</span></div></div><div class="sh-acts">${mapJumpBtn(e&&e.cover?e.cover.key:key)}${b.p>=2?followBtn(key):''}</div></div>`;
   if(e){const total=Math.pow(400,5-b.p),pct=e.cells/total*100;h+=`<div class="cover"><div class="ph" data-photo="${e.cover.id}" data-size="large"></div><div class="cover-badges"><span class="badge gold">${t('best')}</span><span class="badge dark">${e.cover.user.me?t('me'):esc(nameOf(e.cover))} ♥ ${e.cover.likes}</span></div></div>`;
     h+=stats3([fmtInt(e.cells),t('covered_cells')],[fmtInt(e.photos),t('photos')],[(pct<0.01?pct.toExponential(1):pct.toFixed(2))+'%',t('coverage')]);
     const cellsIn=[...S.world.values()].filter(c=>c.key.startsWith(key)&&c.photos.length);const covers=cellsIn.map(c=>coverOf(c)).sort((x,y)=>better(x,y)?-1:1);const coverIds=new Set(covers.map(p=>p.id));
@@ -1342,7 +1346,7 @@ function blockSheetHTML(key){const b=OLC.bounds(key),e=((S.myMapOnly?S.aggMine:S
   else h+=`<div class="empty-cell"><div class="big">${t('empty_zone',{name})}</div><p>${t('empty_zone_p',{n:fmtInt(Math.pow(400,5-b.p))})}</p></div>`;
   return h}
 function photoSheetHTML(ph){const b=OLC.bounds(ph.key),dist=distM(S.me.lat,S.me.lng,b.lat,b.lng),cell=S.world.get(ph.key),isCover=cell&&coverOf(cell)===ph;
-  return`<div class="sh-head"><div><div class="sh-title">${userLink(ph)}</div><div class="sh-sub"><span>${geoHTML(ph.key)}</span><span class="mono">${OLC.format(ph.key)}</span><span>${t('from_me',{d:fmtDist(dist)})}</span><span>${timeAgo(ph.ts)}, ${filterName(ph.filter)}</span></div></div></div>
+  return`<div class="sh-head"><div><div class="sh-title">${userLink(ph)}</div><div class="sh-sub"><span>${geoHTML(ph.key)}</span><span class="mono">${OLC.format(ph.key)}</span><span>${t('from_me',{d:fmtDist(dist)})}</span><span>${timeAgo(ph.ts)}, ${filterName(ph.filter)}</span></div></div><div class="sh-acts">${mapJumpBtn(ph.key)}</div></div>
   <div class="cover tall"><div class="ph" data-photo="${ph.id}" data-size="large"></div><div class="cover-badges">${isCover?`${coverMark()}`:''}</div></div>${ph.caption?`<p class="cap big">${esc(ph.caption)}</p>`:''}
   <div class="row2 acts">${likeBtn(ph)}${cmtBtn(ph)}<button class="like" data-share="${ph.id}">↗ ${t('share')}</button><button class="like" data-open-key="${ph.key}">▦ ${OLC.short(ph.key)}</button>${ph.user.me?`<button class="like" data-edit="${ph.id}">✎ ${t('edit')}</button>`:''}${reportBtn(ph)}</div>
   ${TRIP.on&&tripHasPhoto(ph.id)?tripPhotosListHTML(ph):(scopedPhotoList(ph)??areaListHTML(ph))}`}
