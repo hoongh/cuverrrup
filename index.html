@@ -946,7 +946,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-23a'; // shown in trip error sheets
+const APP_BUILD='2026-12-23b'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -3303,7 +3303,8 @@ function stopRecording(){if(!REC.on)return;REC.on=false;clearInterval(REC.timer)
     if(S.cam.video.lo.size<1000){S.cam.video=null;toast(t('novideo'));return}
     S.cam.shot=REC.poster;S.cam.shotTs=REC.pressTs||Date.now();S.cam.orig=null;S.cam.origBlob=null;S.cam.stickers=[];S.cam.sel=null;$('#caption').value='';setTool(null);renderStickers();
     const vd=$('#shot-video');vd.src=URL.createObjectURL(S.cam.video.lo);vd.muted=true;vd.play().catch(()=>{});setCamState('review');S.cam.fix=REC.pressFix||null;$('#cam-status').textContent=S.cam.fix?t('fix_ok',{m:Math.round(S.cam.fix.acc||0)}):t('fixing');
-    if(!S.cam.fix)freshFix().then(pos=>{if(S.cam.state!=='review')return;if(pos){S.cam.fix=fixOf(pos);$('#cam-status').textContent=t('fix_ok',{m:Math.round(pos.coords.accuracy)})}else $('#cam-status').textContent=t('fix_old')})})}
+    // 앱 카메라 동영상의 위치 = 녹화 버튼을 누른 순간: 그때 위치가 없었을 때만 새로 받는다(끝난 곳으로 옮기지 않게)
+    if(!S.cam.fix)refreshShotFix()})}
 // 찍은 순간의 위치: 지금 들고 있는 GPS가 15초 이내로 새롭다면 그대로 쓴다 (기다리지 않음). 아니면 기존처럼 새로 받는다
 // 사진 위치: 폰이 앱으로 돌아올 때 먼저 주는 '마지막으로 알던 위치'는 몇 분 전 것일 수 있다(예: 오는 길의 성수동). 예전엔 받은 순간을
 // 지금 시각으로 찍어 새 위치처럼 썼다 → 측정 시각(pos.timestamp)을 그대로 쓰고, 정확도 200m 안의 것만 사진 위치로 쓴다
@@ -3311,9 +3312,13 @@ const GOOD_ACC=200;const accOK=a=>a!=null&&isFinite(a)&&a<=GOOD_ACC;
 function posTs(pos){const t=pos&&pos.timestamp;return t&&t<=Date.now()+1000?Math.min(t,Date.now()):Date.now()}
 function fixOf(pos){return{lat:pos.coords.latitude,lng:pos.coords.longitude,acc:pos.coords.accuracy,ts:posTs(pos)}}
 function goodFix(f){return f&&isFinite(f.lat)&&accOK(f.acc)&&(f.press||Date.now()-f.ts<120000)?f:null}
-function shutterFix(){return(S.me.src==='gps'&&S.me.ts&&Date.now()-S.me.ts<15000&&accOK(S.me.acc))?{lat:S.me.lat,lng:S.me.lng,acc:S.me.acc,ts:S.me.ts,press:true}:null}
+// 셔터를 누를 때마다 위치를 새로 받는다: 누른 순간 이미 있는 위치는 3초 안에 잰 것만 바로 쓰고, 동시에 새 위치를 요청해
+// 누른 뒤 15초 안에 잰 더 새로운 위치가 오면 그것으로 바꾼다(사진은 기다리지 않고 바로 찍힌다)
+function refreshShotFix(){const at=Date.now(),shot=S.cam.shot,vid=S.cam.video;freshFix().then(pos=>{if(S.cam.state!=='review'||S.cam.shot!==shot||S.cam.video!==vid)return;
+    const f=pos&&fixOf(pos);if(f&&accOK(f.acc)&&f.ts<=at+15000&&(!S.cam.fix||f.ts>=S.cam.fix.ts)){S.cam.fix=f;$('#cam-status').textContent=t('fix_ok',{m:Math.round(f.acc)})}else if(!S.cam.fix)$('#cam-status').textContent=t('fix_old')})}
+function shutterFix(){return(S.me.src==='gps'&&S.me.ts&&Date.now()-S.me.ts<3000&&accOK(S.me.acc))?{lat:S.me.lat,lng:S.me.lng,acc:S.me.acc,ts:S.me.ts,press:true}:null}
 // 폰카 사진의 시각 = 카메라에서 앱으로 막 돌아온 순간 (앱 카메라의 셔터 시각과 같은 기준. 파일 안의 정보는 쓰지 않는다)
-function handlePhoneFile(f){const url=URL.createObjectURL(f),im=new Image();S.cam.pickFile=f;S.cam.origTs=Date.now();S.cam.pressFix=shutterFix();im.onload=()=>{setOriginal(im,im.naturalWidth,im.naturalHeight);S.cam.origFile=f;S.cam.video=null;S.cam.shot=cropToSquare(im,im.naturalWidth,im.naturalHeight);URL.revokeObjectURL(url);S.cam.fix=S.cam.pressFix||null;showReview();if(S.cam.fix){$('#cam-status').textContent=t('fix_ok',{m:Math.round(S.cam.fix.acc||0)});return}$('#cam-status').textContent=t('fixing');freshFix().then(pos=>{if(S.cam.state!=='review')return;if(pos){S.cam.fix=fixOf(pos);$('#cam-status').textContent=t('fix_ok',{m:Math.round(pos.coords.accuracy)})}else $('#cam-status').textContent=t('fix_old')})};im.onerror=()=>toast(t('img_fail'));im.src=url}
+function handlePhoneFile(f){const url=URL.createObjectURL(f),im=new Image();S.cam.pickFile=f;S.cam.origTs=Date.now();S.cam.pressFix=shutterFix();im.onload=()=>{setOriginal(im,im.naturalWidth,im.naturalHeight);S.cam.origFile=f;S.cam.video=null;S.cam.shot=cropToSquare(im,im.naturalWidth,im.naturalHeight);URL.revokeObjectURL(url);S.cam.fix=S.cam.pressFix||null;showReview();$('#cam-status').textContent=S.cam.fix?t('fix_ok',{m:Math.round(S.cam.fix.acc||0)}):t('fixing');refreshShotFix()};im.onerror=()=>toast(t('img_fail'));im.src=url}
 async function handlePhoneVideo(f){const vPressFix=shutterFix(),vArrived=Date.now();let vTs=vArrived;toast(t('video_convert',{p:0}));const url=URL.createObjectURL(f);const v=document.createElement('video');v.src=url;v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');
   try{await new Promise((res,rej)=>{v.onloadedmetadata=res;v.onerror=rej});const dur=Math.min(15,v.duration||15);if(isFinite(v.duration)&&v.duration>0)vTs=vArrived-Math.round(v.duration*1000);if((v.duration||0)>15.5)toast(t('video_too_long'));
     const vw=v.videoWidth,vh=v.videoHeight;const c=document.createElement('canvas');c.width=720;c.height=960;const cx=c.getContext('2d');let cw=vw,ch=vh;if(vw/vh>3/4)cw=vh*3/4;else ch=vw*4/3;const sx=(vw-cw)/2,sy=(vh-ch)/2;
@@ -3325,7 +3330,7 @@ async function handlePhoneVideo(f){const vPressFix=shutterFix(),vArrived=Date.no
     const lo=new Blob(chunks,{type:mime});if(lo.size<1000)throw new Error('empty');const ext=mime.includes('mp4')?'mp4':'webm';
     S.cam.video={lo,hi:f,ext:(f.name.match(/\.(\w+)$/)||[,ext])[1].toLowerCase()==='mov'?'mov':ext,poster};S.cam.shot=poster;S.cam.orig=null;S.cam.origBlob=null;S.cam.stickers=[];S.cam.sel=null;$('#caption').value='';setTool(null);renderStickers();
     const vd=$('#shot-video');vd.src=URL.createObjectURL(lo);vd.muted=true;vd.play().catch(()=>{});setCamState('review');S.cam.shotTs=vTs;S.cam.fix=vPressFix;$('#cam-status').textContent=S.cam.fix?t('fix_ok',{m:Math.round(S.cam.fix.acc||0)}):t('fixing');
-    if(!S.cam.fix)freshFix().then(pos=>{if(S.cam.state!=='review')return;if(pos){S.cam.fix=fixOf(pos);$('#cam-status').textContent=t('fix_ok',{m:Math.round(pos.coords.accuracy)})}else $('#cam-status').textContent=t('fix_old')})}
+    refreshShotFix()}
   catch(e){console.warn(e);toast(t('video_fail'))}finally{URL.revokeObjectURL(url)}}
 function setOriginal(src,sw,sh){const c=document.createElement('canvas');c.width=sw;c.height=sh;c.getContext('2d').drawImage(src,0,0,sw,sh);S.cam.orig=c;S.cam.origBlob=null;S.cam.origFile=null;S.cam.origStill=false;canvasBlob(c,0.92).then(b=>{S.cam.origBlob=b})}
 let saveOrig=localStorage.getItem('ctw-saveorig')!=='0';
@@ -3530,7 +3535,7 @@ function bindUI(){$$('.tab').forEach(tb=>tb.addEventListener('click',()=>{switch
     // 폰에 저장하는 원본 = 디지털 줌만큼 가운데를 잘라낸 4:3 전체 프레임. 커버럽에 올리는 정사각형(1080)은 지금과 같다
     const dz=digitalZ(),fw=Math.round(v.videoWidth/dz),fh=Math.round(v.videoHeight/dz);
     const full=document.createElement('canvas');full.width=fw;full.height=fh;full.getContext('2d').drawImage(v,(v.videoWidth-fw)/2,(v.videoHeight-fh)/2,fw,fh,0,0,fw,fh);
-    const pressTs=Date.now(),pressFix=shutterFix();S.cam.video=null;setOriginal(full,fw,fh);S.cam.shot=cropToSquare(full,fw,fh);S.cam.shotTs=pressTs;S.cam.fix=pressFix;showReview();captureStill(dz);$('#cam-status').textContent=pressFix?t('fix_ok',{m:Math.round(pressFix.acc||0)}):t('fixing');if(!pressFix)freshFix().then(pos=>{if(S.cam.state!=='review')return;if(pos){S.cam.fix=fixOf(pos);$('#cam-status').textContent=t('fix_ok',{m:Math.round(pos.coords.accuracy)})}else $('#cam-status').textContent=t('fix_old')})});
+    const pressTs=Date.now(),pressFix=shutterFix();S.cam.video=null;setOriginal(full,fw,fh);S.cam.shot=cropToSquare(full,fw,fh);S.cam.shotTs=pressTs;S.cam.fix=pressFix;showReview();captureStill(dz);$('#cam-status').textContent=pressFix?t('fix_ok',{m:Math.round(pressFix.acc||0)}):t('fixing');refreshShotFix()});
   $('#vidbtn').addEventListener('click',()=>{if(REC.on)stopRecording();else startRecording()});$('#rec-ext').addEventListener('click',e=>{e.stopPropagation();extendRecording()});bindZoom();
   $('#retake').addEventListener('click',()=>{resetShot();setCamState(camMode==='phone'?'phone':(S.cam.stream?'live':'fallback'))});
   $('#upload').addEventListener('click',uploadShot);
