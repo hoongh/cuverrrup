@@ -946,7 +946,7 @@ const FILTERS=[
 
 // ---------- 설정
 const SITE_ORIGIN='https://coverrrup.com';
-const APP_BUILD='2026-12-23b'; // shown in trip error sheets
+const APP_BUILD='2026-12-24a'; // shown in trip error sheets
 const TRIPS_SQL_EXPECT=12; // must match trips_sql_version() in supabase/trips.sql
 const SUPABASE_URL='https://mhfxczuhiegysqtfnvzs.supabase.co';
 const SUPABASE_KEY='sb_publishable_P5VLvHLClCMm04Lhp4CL_Q_EtwB6E3W';
@@ -3378,6 +3378,33 @@ async function addGpsExif(blob,lat,lng){try{
 // JPEG 앞부분에 Exif APP1이 이미 있으면(카메라가 쓴 메타데이터) 건드리지 않는다 — 두 개를 넣으면 회전 정보가 묻힐 수 있다
 async function hasExif(blob){try{const b=new Uint8Array(await blob.slice(0,65536).arrayBuffer());if(b[0]!==0xFF||b[1]!==0xD8)return false;let i=2;
     while(i+4<b.length&&b[i]===0xFF){const m=b[i+1];if(m===0xDA)break;const len=(b[i+2]<<8)|b[i+3];if(m===0xE1&&b[i+4]===0x45&&b[i+5]===0x78&&b[i+6]===0x69&&b[i+7]===0x66)return true;i+=2+len}return false}catch(e){return false}}
+// Exif가 있는데 GPS(0x8825)가 없는지: 안드로이드 고화질 사진(takePhoto)은 회전 등 Exif는 있고 위치는 없다 → 예전엔 'Exif 있음'이라 위치를 안 넣었다
+async function exifHasGps(blob){try{const b=new Uint8Array(await blob.slice(0,131072).arrayBuffer());if(b[0]!==0xFF||b[1]!==0xD8)return false;let i=2;
+    while(i+4<b.length&&b[i]===0xFF){const m=b[i+1];if(m===0xDA)break;const len=(b[i+2]<<8)|b[i+3];
+      if(m===0xE1&&b[i+4]===0x45&&b[i+5]===0x78&&b[i+6]===0x69&&b[i+7]===0x66){const t=i+10,le=b[t]===0x49,u16=o=>le?b[o]|(b[o+1]<<8):(b[o]<<8)|b[o+1],u32=o=>(le?(b[o]|(b[o+1]<<8)|(b[o+2]<<16)|(b[o+3]<<24)):((b[o]<<24)|(b[o+1]<<16)|(b[o+2]<<8)|b[o+3]))>>>0;
+        const ifd=t+u32(t+4),n=u16(ifd);for(let k=0;k<n;k++)if(u16(ifd+2+k*12)===0x8825)return true;return false}i+=2+len}return false}catch(e){return false}}
+// 사진에 위치 넣기: Exif가 없으면 바로, Exif는 있는데 위치가 없으면 회전을 적용해 다시 인코딩한 뒤(Exif가 비므로 회전이 사라지지 않게) 넣는다. 이미 위치가 있으면 그대로
+async function withPhotoGps(blob,lat,lng){if(!(await hasExif(blob)))return addGpsExif(blob,lat,lng);if(await exifHasGps(blob))return blob;
+  try{const bm=await createImageBitmap(blob,{imageOrientation:'from-image'});const c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);if(bm.close)bm.close();return addGpsExif(await canvasBlob(c,0.95),lat,lng)}catch(e){console.warn('gps re-encode',e);return blob}}
+// 동영상(mp4)에 위치 넣기: moov › udta › ©xyz("+37.5000+127.0500/", 안드로이드 갤러리·아이폰 사진이 읽는 형식). moov가 커지는 만큼
+// 그 뒤 데이터를 가리키는 절대 위치(stco/co64, tfhd의 base_data_offset)를 같이 밀어 준다
+async function addMp4Location(blob,lat,lng){try{const src=new Uint8Array(await blob.arrayBuffer()),dv=new DataView(src.buffer);
+    const boxes=(start,end)=>{const out=[];let o=start;while(o+8<=end){let sz=dv.getUint32(o),hl=8;if(sz===1){sz=Number(dv.getBigUint64(o+8));hl=16}else if(sz===0)sz=end-o;if(sz<hl||o+sz>end)break;out.push({o,sz,hl,type:String.fromCharCode(src[o+4],src[o+5],src[o+6],src[o+7])});o+=sz}return out};
+    const top=boxes(0,src.length),moov=top.find(b=>b.type==='moov');if(!moov||moov.hl!==8)return blob;
+    const f=v=>(v>=0?'+':'-')+Math.abs(v).toFixed(4).padStart(v===lat?7:8,'0');const txt=new TextEncoder().encode(f(lat)+f(lng)+'/');
+    const xyz=new Uint8Array(12+txt.length),xv=new DataView(xyz.buffer);xv.setUint32(0,xyz.length);xyz.set([0xA9,0x78,0x79,0x7A],4);xv.setUint16(8,txt.length);xv.setUint16(10,0x15C7);xyz.set(txt,12);
+    const kids=boxes(moov.o+8,moov.o+moov.sz),udta=kids.find(b=>b.type==='udta');let ins,at;
+    if(udta&&udta.hl===8){ins=xyz;at=udta.o+udta.sz}else{ins=new Uint8Array(8+xyz.length);new DataView(ins.buffer).setUint32(0,ins.length);ins.set([0x75,0x64,0x74,0x61],4);ins.set(xyz,8);at=moov.o+moov.sz}
+    const d=ins.length,out=new Uint8Array(src.length+d);out.set(src.subarray(0,at),0);out.set(ins,at);out.set(src.subarray(at),at+d);const ov=new DataView(out.buffer);
+    ov.setUint32(moov.o,moov.sz+d);if(udta&&ins===xyz)ov.setUint32(udta.o,udta.sz+d);
+    // 데이터를 가리키는 위치 고치기 (moov 뒤의 것만 밀린다)
+    const shift=(abs)=>abs>=at?abs+d:abs;
+    const walk=(start,end,inMoov)=>{for(const b of boxes2(out,ov,start,end)){if(['moov','trak','mdia','minf','stbl','moof','traf','mvex'].includes(b.type))walk(b.o+b.hl,b.o+b.sz,inMoov);
+        else if(b.type==='stco'){const n=ov.getUint32(b.o+12);for(let k=0;k<n;k++){const q=b.o+16+k*4;ov.setUint32(q,shift(ov.getUint32(q)))}}
+        else if(b.type==='co64'){const n=ov.getUint32(b.o+12);for(let k=0;k<n;k++){const q=b.o+16+k*8;ov.setBigUint64(q,BigInt(shift(Number(ov.getBigUint64(q)))))}}
+        else if(b.type==='tfhd'){const fl=ov.getUint32(b.o+8)&0xFFFFFF;if(fl&1){const q=b.o+16;ov.setBigUint64(q,BigInt(shift(Number(ov.getBigUint64(q)))))}}}};
+    walk(0,out.length);return new Blob([out],{type:blob.type||'video/mp4'})}catch(e){console.warn('mp4 location',e);return blob}}
+function boxes2(u8,dv,start,end){const out=[];let o=start;while(o+8<=end){let sz=dv.getUint32(o),hl=8;if(sz===1){sz=Number(dv.getBigUint64(o+8));hl=16}else if(sz===0)sz=end-o;if(sz<hl||o+sz>end)break;out.push({o,sz,hl,type:String.fromCharCode(u8[o+4],u8[o+5],u8[o+6],u8[o+7])});o+=sz}return out}
 // 안드로이드 크롬: 미리보기 스트림이 아니라 정지사진 경로(ImageCapture.takePhoto)로 풀 해상도 한 장을 더 받아 "폰에 저장" 원본만 바꿔치기한다.
 // 커버럽에 올라가는 사진은 그대로(프레임 캡처 → 1080 정사각형). 디지털 줌이 걸려 있으면 그만큼 가운데를 잘라 다시 인코딩한다.
 let stillSeq=0;
@@ -3393,9 +3420,9 @@ async function captureStill(dz){if(!IS_ANDROID||!('ImageCapture' in window)||!S.
     const bm=await createImageBitmap(blob,{imageOrientation:'from-image'});const fw=Math.round(bm.width/dz),fh=Math.round(bm.height/dz);const c=document.createElement('canvas');c.width=fw;c.height=fh;c.getContext('2d').drawImage(bm,(bm.width-fw)/2,(bm.height-fh)/2,fw,fh,0,0,fw,fh);if(bm.close)bm.close();
     if(seq!==stillSeq||S.cam.shot!==shotRef)return;S.cam.orig=c;S.cam.origBlob=await canvasBlob(c,0.95);S.cam.origStill=true;shotFromStill(shotRef,c,fw,fh)}
   catch(e){console.warn('takePhoto',e)}}
-async function saveOriginal(lat,lng){if(!saveOrig)return;let blob,name;const stamp=new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);if(S.cam.video){const useHi=S.cam.video.hi.size>1000;blob=useHi?S.cam.video.hi:S.cam.video.lo;name='coverrrup-'+stamp+'.'+(useHi?S.cam.video.ext:(S.cam.video.lo.type.includes('mp4')?'mp4':'webm'))}
+async function saveOriginal(lat,lng){if(!saveOrig)return;let blob,name;const stamp=new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);if(S.cam.video){const useHi=S.cam.video.hi.size>1000;blob=useHi?S.cam.video.hi:S.cam.video.lo;name='coverrrup-'+stamp+'.'+(useHi?S.cam.video.ext:(S.cam.video.lo.type.includes('mp4')?'mp4':'webm'));if(typeof lat==='number'&&typeof lng==='number'&&/\.mp4$/.test(name))blob=await addMp4Location(blob,lat,lng)}
   else if(S.cam.origFile){blob=S.cam.origFile;const ext=((blob.name||'').match(/\.(\w+)$/)||[,'jpg'])[1].toLowerCase();name='coverrrup-'+stamp+'.'+ext} // 폰카로 찍은 파일은 손대지 않고 그대로
-  else{if(!S.cam.orig&&!S.cam.origBlob)return;blob=S.cam.origBlob||await canvasBlob(S.cam.orig,0.92);if(typeof lat==='number'&&typeof lng==='number'&&!(await hasExif(blob)))blob=await addGpsExif(blob,lat,lng);name='coverrrup-'+stamp+'.jpg'}
+  else{if(!S.cam.orig&&!S.cam.origBlob)return;blob=S.cam.origBlob||await canvasBlob(S.cam.orig,0.92);if(typeof lat==='number'&&typeof lng==='number')blob=await withPhotoGps(blob,lat,lng);name='coverrrup-'+stamp+'.jpg'}
   if(IS_IOS){try{const file=new File([blob],name,{type:blob.type||'image/jpeg'});if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});toast(t('orig_saved'));return}}catch(e){if(e&&e.name==='AbortError'){toast(t('orig_skip'));return}}}
   try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);toast(t('orig_saved_dl'))}catch(e){toast(t('orig_skip'))}}
 function origInfo(){const oi=$('#orig-info');if(!oi)return;const f=S.cam.origFile,o=S.cam.orig;oi.textContent=f?t('orig_info_file',{w:o?o.width:'?',h:o?o.height:'?',mb:(f.size/1048576).toFixed(1)}):(o?t('orig_info_app',{w:o.width,h:o.height}):'')}
